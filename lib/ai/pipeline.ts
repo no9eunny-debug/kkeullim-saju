@@ -102,6 +102,9 @@ export async function runAnalysisPipeline(
   const today = new Date();
   const currentDateStr = `${today.getFullYear()}년 ${today.getMonth() + 1}월 ${today.getDate()}일`;
   const userMessage = `[현재 날짜: ${currentDateStr} (${today.getFullYear()}년)]\n\n${sajuText}${partnerText}\n\n위 사주 정보를 바탕으로 분석해주세요.`;
+  const tasteRule = input.depth === "summary"
+    ? "\n\n[무료 맛보기 규칙] 핵심 성향만 600~800자. 몇 월·연말·내년 초 같은 시기 언급 금지. 다른 주제 추천 금지. 마지막 줄은 반드시 \"**2027 한 줄 요약:** (한 문장)\"."
+    : "";
 
   // 2. 분석 깊이에 따라 모델 선택.
   // summary(게스트·무료)는 gpt-4o-mini로 충분하고 2~3배 빠르다.
@@ -109,7 +112,7 @@ export async function runAnalysisPipeline(
   const model = input.depth === "summary" ? "gpt-4o-mini" : "gpt-4o";
   let finalResult: string;
   try {
-    finalResult = await analyzeWithGPT(systemPrompt, userMessage, conversationHistory, model);
+    finalResult = await analyzeWithGPT(systemPrompt, userMessage + tasteRule, conversationHistory, model);
   } catch (err: any) {
     console.error(`[pipeline] ${model} failed:`, err);
     if (err?.status === 429 || err?.message?.includes("quota")) {

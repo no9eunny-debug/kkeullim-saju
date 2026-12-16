@@ -758,7 +758,7 @@ function ChatPageInner() {
       setMessages(prev => [...prev, { role: "assistant", content: "네트워크 오류가 발생했어요. 잠시 후 다시 시도해주세요." }]);
     }
     setLoading(false);
-  }, [mbti, birthDate, birthTime, birthTimeUnknown, gender, userId, premiumTickets, useTicket]);
+  }, [mbti, birthDate, birthTime, birthTimeUnknown, gender, nickname, userId, premiumTickets, useTicket]);
 
   // 분석 시작
   const handleStartAnalysis = (cat: string) => {
@@ -1546,6 +1546,11 @@ function ChatPageInner() {
                 );
               })}
 
+              {/* 무료 맛보기 → 4,900원 1회 리포트 (블러 심층 섹션) */}
+              {!loading && (paywall || lastDepth === "summary") && (
+                <ReportPaywall nickname={nickname} reason={paywall === "used" ? "used" : "teaser"} onBuy={openBuy} />
+              )}
+
               {/* 4기둥 시각화 (사주 데이터가 있고 분석 완료 후) */}
               {!loading && sajuData && sajuData.ilju && sajuData.yearPillar && messages.length > 0 && (
                 <div className="flex justify-center animate-[fadeInUp_0.4s_ease-out]">
@@ -1628,11 +1633,6 @@ function ChatPageInner() {
                     </button>
                   </div>
                 </div>
-              )}
-
-              {/* 무료 맛보기 → 4,900원 1회 리포트 (블러 심층 섹션) */}
-              {!loading && (paywall || lastDepth === "summary") && (
-                <ReportPaywall nickname={nickname} reason={paywall === "used" ? "used" : "teaser"} onBuy={openBuy} />
               )}
 
               {/* 후속 질문 추천 칩 */}
