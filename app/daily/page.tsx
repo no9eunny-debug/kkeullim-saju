@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Sparkles, ArrowLeft, ArrowRight, Sun, Moon, User, Share2, Compass } from "lucide-react";
 import Link from "next/link";
+import { lunarToSolar } from "@/lib/saju/lunar";
 import { createClient } from "@/lib/supabase/client";
 
 interface SavedProfile {
@@ -104,6 +105,8 @@ export default function DailyPage() {
   const router = useRouter();
   const [mbti, setMbti] = useState("");
   const [birthDate, setBirthDate] = useState("");
+  const [isLunar, setIsLunar] = useState(false);
+  const [isLeap, setIsLeap] = useState(false);
   const [hasInput, setHasInput] = useState(false);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<DailyResult | null>(null);
@@ -151,6 +154,7 @@ export default function DailyPage() {
         if (saved) {
           const data = JSON.parse(saved);
           if (data.birthDate) setBirthDate(data.birthDate);
+          if (data.isLunar) { setIsLunar(true); setIsLeap(!!data.isLeap); }
           if (data.mbti) setMbti(data.mbti);
           if (data.birthDate) setHasInput(true);
         }
@@ -177,9 +181,12 @@ export default function DailyPage() {
 
   const fetchDaily = async () => {
     if (!birthDate) return;
+    // 음력 입력이면 양력으로 바꿔서 계산 (12/16)
+    const solarDate = isLunar ? lunarToSolar(birthDate, isLeap) : birthDate;
+    if (!solarDate) { alert("없는 음력 날짜예요. 윤달 체크를 확인해 주세요."); return; }
 
     // 캐시 체크
-    const cacheKey = `daily_${birthDate}_${mbti || "none"}_${new Date().toISOString().slice(0, 10)}`;
+    const cacheKey = `daily_${solarDate}_${mbti || "none"}_${new Date().toISOString().slice(0, 10)}`;
     try {
       const cached = localStorage.getItem(cacheKey);
       if (cached) { setResult(JSON.parse(cached)); return; }
@@ -189,9 +196,9 @@ export default function DailyPage() {
     setResult(null);
     try {
       const existing = JSON.parse(localStorage.getItem("saju_input") || "{}");
-      localStorage.setItem("saju_input", JSON.stringify({ ...existing, birthDate, mbti }));
+      localStorage.setItem("saju_input", JSON.stringify({ ...existing, birthDate, mbti, isLunar, isLeap }));
     } catch {
-      localStorage.setItem("saju_input", JSON.stringify({ birthDate, mbti }));
+      localStorage.setItem("saju_input", JSON.stringify({ birthDate, mbti, isLunar, isLeap }));
     }
 
     try {
@@ -204,7 +211,7 @@ export default function DailyPage() {
       const res = await fetch("/api/daily", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ birthDate, mbti: mbti || null, guestId: guestId || undefined }),
+        body: JSON.stringify({ birthDate: solarDate, mbti: mbti || null, guestId: guestId || undefined }),
       });
       const data = await res.json();
       if (data.error) {
@@ -361,6 +368,20 @@ export default function DailyPage() {
             {/* 생년월일 */}
             <div>
               <label className="text-sm font-bold mb-3 block" style={{ color: "#191F28" }}>생년월일</label>
+              <div className="flex items-center gap-2 mb-2">
+                {[false, true].map(l => (
+                  <button key={String(l)} type="button" onClick={() => setIsLunar(l)}
+                    className="px-3 py-1.5 rounded-lg text-xs font-bold"
+                    style={isLunar === l ? { backgroundColor: "#3182F6", color: "#fff" } : { backgroundColor: "#F2F4F6", color: "#6B7684" }}>
+                    {l ? "음력" : "양력"}
+                  </button>
+                ))}
+                {isLunar && (
+                  <label className="flex items-center gap-1 text-xs ml-1" style={{ color: "#4E5968" }}>
+                    <input type="checkbox" checked={isLeap} onChange={e => setIsLeap(e.target.checked)} className="w-4 h-4" /> 윤달
+                  </label>
+                )}
+              </div>
               <input type="date" value={birthDate} onChange={e => setBirthDate(e.target.value)}
                 className="w-full px-4 py-3.5 rounded-xl text-sm"
                 style={{ backgroundColor: "#FFFFFF", border: "1px solid #E5E8EB", color: "#191F28" }}

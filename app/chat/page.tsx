@@ -17,6 +17,38 @@ import ReportPaywall from "@/components/ReportPaywall";
 import { REPORT_PRICE, REPORT_ORDER_NAME, PORTONE_STORE_ID, PORTONE_CHANNEL_KEY, paymentEnabled } from "@/lib/report";
 import { loadPortOne } from "@/lib/portone-client";
 import { LUCKY_ITEMS } from "@/lib/saju/lucky-items";
+import { toSolarDate, type CalendarType } from "@/lib/saju/lunar";
+
+// 양력/음력 + 윤달 선택 (12/16) — 입력은 음력이어도 계산·저장은 양력으로 바꿔서 한다
+function CalendarToggle({ calendar, setCalendar, leap, setLeap, solar, small }: {
+  calendar: CalendarType; setCalendar: (c: CalendarType) => void;
+  leap: boolean; setLeap: (v: boolean) => void; solar: string | null; small?: boolean;
+}) {
+  return (
+    <div className={small ? "mb-2" : "mb-3"}>
+      <div className="flex items-center gap-2">
+        {(["solar", "lunar"] as const).map(c => (
+          <button key={c} type="button" onClick={() => setCalendar(c)}
+            className="px-3 py-1.5 rounded-lg text-xs font-bold transition-all"
+            style={calendar === c ? { backgroundColor: "#3182F6", color: "#fff" } : { backgroundColor: "#F2F4F6", color: "#6B7684" }}>
+            {c === "solar" ? "양력" : "음력"}
+          </button>
+        ))}
+        {calendar === "lunar" && (
+          <label className="flex items-center gap-1 text-xs ml-1" style={{ color: "#4E5968" }}>
+            <input type="checkbox" checked={leap} onChange={e => setLeap(e.target.checked)} className="w-4 h-4" /> 윤달
+          </label>
+        )}
+      </div>
+      {calendar === "lunar" && solar === null && (
+        <p className="text-[11px] mt-1.5" style={{ color: "#E11D48" }}>날짜를 끝까지 입력해 주세요. 윤달을 체크했다면 그해에 그 윤달이 있는지 확인해 주세요.</p>
+      )}
+      {calendar === "lunar" && solar && (
+        <p className="text-[11px] mt-1.5" style={{ color: "#3182F6" }}>양력 {solar.replace(/-/g, ".")}로 계산해요</p>
+      )}
+    </div>
+  );
+}
 
 interface SavedProfile {
   id: string;
@@ -388,6 +420,10 @@ function ChatPageInner() {
   const [step, setStep] = useState<Step>("input");
   const [mbti, setMbti] = useState("");
   const [birthDate, setBirthDate] = useState("");
+  const [calendar, setCalendar] = useState<CalendarType>("solar");
+  const [leap, setLeap] = useState(false);
+  const [partnerCalendar, setPartnerCalendar] = useState<CalendarType>("solar");
+  const [partnerLeap, setPartnerLeap] = useState(false);
   const [birthTime, setBirthTime] = useState("");
   const [birthTimeUnknown, setBirthTimeUnknown] = useState(false);
   const [gender, setGender] = useState<"male" | "female" | "">("");
@@ -449,8 +485,11 @@ function ChatPageInner() {
   const birthParts = birthDate.split("-");
   const birthValid = birthParts[0]?.length === 4 && birthParts[1]?.length >= 1 && birthParts[2]?.length >= 1;
   // API용 YYYY-MM-DD 포맷 (0 패딩)
-  const birthDateFormatted = birthValid ? `${birthParts[0]}-${birthParts[1].padStart(2, "0")}-${birthParts[2].padStart(2, "0")}` : birthDate;
-  const canProceed = mbti && birthValid && gender && nickname.trim();
+  // 음력이면 양력으로 바꾼 값 (계산·저장은 항상 양력)
+  const birthSolar = birthValid ? toSolarDate(birthDate, calendar, leap) : null;
+  const birthDateFormatted = birthSolar || "";
+  const partnerBirthSolar = partnerBirthDate ? toSolarDate(partnerBirthDate, partnerCalendar, partnerLeap) : null;
+  const canProceed = mbti && birthValid && !!birthSolar && gender && nickname.trim();
 
   // sessionStorage 복원 (뒤로가기 히스토리 보존)
   const restoredRef = useRef(false);
@@ -474,6 +513,7 @@ function ChatPageInner() {
       if (s.sessionId) setSessionId(s.sessionId);
       if (s.analysisCount) setAnalysisCount(s.analysisCount);
       if (s.lastDepth) setLastDepth(s.lastDepth);
+      if (s.calendar === "lunar") { setCalendar("lunar"); setLeap(!!s.leap); }
       // 채팅 결과 화면으로 바로 복원하지 않는다. 새로 들어오면 항상 "어떤 걸 볼지"(카테고리)
       // 또는 정보입력부터 보여준다. 이전 대화는 카테고리 화면의 "이전 대화로 돌아가기"로 이어본다.
       // (URL에 category가 있으면 자동분석 로직이 처리하므로 건드리지 않는다.)
@@ -506,10 +546,10 @@ function ChatPageInner() {
     try {
       sessionStorage.setItem("saju_chat_state", JSON.stringify({
         messages, category, mbti, birthDate, birthTime, birthTimeUnknown,
-        gender, nickname, sajuData, partnerSaju, step, sessionId, analysisCount, lastDepth,
+        gender, nickname, sajuData, partnerSaju, step, sessionId, analysisCount, lastDepth, calendar, leap,
       }));
     } catch {}
-  }, [messages, category, mbti, birthDate, birthTime, birthTimeUnknown, gender, nickname, sajuData, partnerSaju, step, sessionId, analysisCount, lastDepth]);
+  }, [messages, category, mbti, birthDate, birthTime, birthTimeUnknown, gender, nickname, sajuData, partnerSaju, step, sessionId, analysisCount, lastDepth, calendar, leap]);
 
   // 닉네임 localStorage 저장/불러오기
   useEffect(() => {
@@ -636,7 +676,7 @@ function ChatPageInner() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           userId, guestId, name, isMe: false,
-          mbti: partnerMbti, birthDate: partnerBirthDate,
+          mbti: partnerMbti, birthDate: partnerBirthSolar || partnerBirthDate,
           birthTime: partnerTimeUnknown ? null : partnerBirthTime || null,
           gender: partnerGender,
         }),
@@ -655,6 +695,7 @@ function ChatPageInner() {
   const loadProfile = (profile: SavedProfile) => {
     setMbti(profile.mbti || "");
     setBirthDate(profile.birth_date || "");
+    setCalendar("solar"); setLeap(false);
     setBirthTime(profile.birth_time || "");
     setBirthTimeUnknown(!profile.birth_time);
     setGender((profile.gender as "male" | "female") || "");
@@ -663,6 +704,7 @@ function ChatPageInner() {
   const loadPartnerProfile = (profile: SavedProfile) => {
     setPartnerMbti(profile.mbti || "");
     setPartnerBirthDate(profile.birth_date || "");
+    setPartnerCalendar("solar"); setPartnerLeap(false);
     setPartnerBirthTime(profile.birth_time || "");
     setPartnerTimeUnknown(!profile.birth_time);
     setPartnerGender((profile.gender as "male" | "female") || "");
@@ -758,7 +800,7 @@ function ChatPageInner() {
       setMessages(prev => [...prev, { role: "assistant", content: "네트워크 오류가 발생했어요. 잠시 후 다시 시도해주세요." }]);
     }
     setLoading(false);
-  }, [mbti, birthDate, birthTime, birthTimeUnknown, gender, nickname, userId, premiumTickets, useTicket]);
+  }, [mbti, birthDate, calendar, leap, birthTime, birthTimeUnknown, gender, nickname, userId, premiumTickets, useTicket]);
 
   // 분석 시작
   const handleStartAnalysis = (cat: string) => {
@@ -793,14 +835,14 @@ function ChatPageInner() {
   const handleStartWithPartner = () => {
     const params = wantPartner ? {
       partnerMbti: partnerMbti || null,
-      partnerBirthDate: partnerBirthDate || null,
+      partnerBirthDate: partnerBirthSolar || null,
       partnerBirthTime: partnerTimeUnknown ? null : partnerBirthTime || null,
       partnerGender: partnerGender || null,
     } : {};
     // 상대방 정보가 있고, 아직 저장 안 된 새 정보면 저장 여부 묻기
     if (wantPartner && partnerBirthDate) {
       const alreadySaved = savedProfiles.some(p =>
-        p.birth_date === partnerBirthDate && p.mbti === (partnerMbti || null)
+        p.birth_date === partnerBirthSolar && p.mbti === (partnerMbti || null)
       );
       if (!alreadySaved) {
         setShowPartnerSave(true);
@@ -1088,6 +1130,7 @@ function ChatPageInner() {
             {/* Birth Date */}
             <div>
               <label className="text-sm font-bold mb-3 block" style={{ color: "#191F28" }}>생년월일</label>
+              <CalendarToggle calendar={calendar} setCalendar={setCalendar} leap={leap} setLeap={setLeap} solar={birthValid ? birthSolar : ""} />
               <div className="flex items-center gap-2">
                 <input
                   type="text" inputMode="numeric" placeholder="YYYY" maxLength={4}
@@ -1227,7 +1270,7 @@ function ChatPageInner() {
                 } else {
                   setStep("category");
                 }
-              }} disabled={!mbti || !birthDate || !gender || (!nickname.trim() && !initialCategory && !inviter)}
+              }} disabled={!mbti || !birthDate || !birthSolar || !gender || (!nickname.trim() && !initialCategory && !inviter)}
                 className="flex-1 py-4 rounded-2xl text-base font-bold text-white transition-all hover:scale-[1.01] active:scale-[0.99] disabled:opacity-40"
                 style={{ backgroundColor: inviter ? "#EC4899" : "#3182F6" }}>
                 {inviter ? "💕 궁합 보기" : initialCategory ? "분석 시작" : "다음"}
@@ -1354,6 +1397,7 @@ function ChatPageInner() {
                 {/* Partner Birth */}
                 <div>
                   <label className="text-xs font-medium mb-2 block" style={{ color: "#6B7684" }}>생년월일 (선택)</label>
+                  <CalendarToggle small calendar={partnerCalendar} setCalendar={setPartnerCalendar} leap={partnerLeap} setLeap={setPartnerLeap} solar={partnerBirthDate && partnerBirthDate.split("-").every(Boolean) ? partnerBirthSolar : ""} />
                   <div className="flex items-center gap-2">
                     <input
                       type="text" inputMode="numeric" placeholder="YYYY" maxLength={4}
