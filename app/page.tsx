@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { Sparkles, Star, ChevronDown, Check, ArrowRight, Heart, Briefcase, Coins, Shield, UserCircle, X } from "lucide-react";
+import { Sparkles, Star, ChevronDown, Check, ArrowRight, Heart, Briefcase, Coins, Shield, UserCircle } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 const fadeUp = {
@@ -42,7 +42,7 @@ function Header() {
           <button onClick={() => router.push("/daily")} className="hidden sm:inline-flex text-sm font-medium px-4 py-2 rounded-xl transition-colors" style={{ color: "#4E5968" }}>
             오늘의 운세
           </button>
-          <button onClick={() => router.push("/chat?category=lucky-items")} className="hidden sm:inline-flex text-sm font-medium px-4 py-2 rounded-xl transition-colors" style={{ color: "#4E5968" }}>
+          <button onClick={() => router.push("/lucky")} className="hidden sm:inline-flex text-sm font-medium px-4 py-2 rounded-xl transition-colors" style={{ color: "#4E5968" }}>
             ✨ 행운 아이템
           </button>
           {loggedIn ? (
@@ -103,7 +103,7 @@ function Hero() {
         </motion.div>
         <motion.p initial="hidden" animate="visible" custom={4} variants={fadeUp}
           className="mt-6 text-sm" style={{ color: "#8B95A1" }}>
-          가입 없이 하루 3회 무료 체험 가능
+          가입 없이 첫 분석 1회 무료 · 내 운명 캐릭터 카드까지
         </motion.p>
       </div>
     </section>
@@ -290,9 +290,9 @@ function ResultPreview() {
 const faqs = [
   { q: "사주를 잘 몰라도 이용할 수 있나요?", a: "네! MBTI와 생년월일시만 입력하면 AI가 쉽고 재미있게 풀어드려요. 사주 지식이 없어도 충분히 이해할 수 있어요." },
   { q: "분석 결과는 얼마나 정확한가요?", a: "만세력 기반으로 정확한 사주 데이터를 확보하고, 여러 AI가 교차 분석해요. 단일 AI보다 훨씬 균형 잡힌 결과를 제공해요." },
-  { q: "무료로도 이용할 수 있나요?", a: "비회원도 하루 3회까지 체험 가능하고, 무료 회원은 하루 7회까지 분석받을 수 있어요. 더 깊은 분석은 베이직·프리미엄 플랜을 이용해보세요." },
+  { q: "무료로도 이용할 수 있나요?", a: "가입 없이 첫 분석 1회를 무료로 볼 수 있어요. 핵심 성향과 2027 한 줄 요약, 내 운명 캐릭터 카드까지 나와요. 2027 대운·재물 터지는 달, 조심할 인연, 찰떡·악연 궁합은 4,900원 1회 리포트에서 볼 수 있어요." },
   { q: "궁합을 볼 때 상대방 정보가 꼭 필요한가요?", a: "아니요! 상대방 생년월일시나 MBTI를 모르면 '모름'으로 체크해도 대략적인 궁합 분석이 가능해요. 정보가 많을수록 더 정확해져요." },
-  { q: "결제 후 취소할 수 있나요?", a: "네, 구독은 언제든 해지 가능하고 다음 결제일부터 적용돼요. 남은 기간은 그대로 이용하실 수 있어요." },
+  { q: "결제 후 환불할 수 있나요?", a: "1회 리포트는 결제 즉시 만들어지는 디지털 콘텐츠라 리포트가 생성된 뒤에는 환불이 어려워요. 결제는 됐는데 리포트가 안 나왔다면 kde0130@naver.com으로 알려주세요." },
 ];
 
 function FAQ() {
@@ -326,24 +326,14 @@ function FAQ() {
 /* ─────────── Pricing (요금제) ─────────── */
 const plans = [
   {
-    name: "무료", price: "0", period: "", desc: "가볍게 체험해보세요",
-    features: ["하루 7회 간단 분석", "기본 성향 + MBTI 요약", "단일 카테고리"],
+    name: "무료 맛보기", price: "0", period: "", desc: "가입 없이 1회",
+    features: ["핵심 성향 (사주 × MBTI)", "2027 한 줄 요약", "내 운명 캐릭터 카드 저장·공유"],
     cta: "무료로 시작하기", popular: false, tag: null,
   },
   {
-    name: "1회 리포트", price: "4,900", period: "/회", desc: "깊이 있는 분석 한 번",
-    features: ["상세 사주 + MBTI 분석 1회", "전체 카테고리 중 1개 선택", "PDF 리포트 저장", "카카오톡 공유"],
-    cta: "리포트 구매하기", popular: false, tag: "첫 결제 추천",
-  },
-  {
-    name: "베이직", price: "9,900", period: "/월", desc: "매달 나를 더 깊이 알아가기",
-    features: ["하루 20회 상세 분석", "전체 카테고리 이용", "대운·세운 흐름 분석", "궁합 상세 분석", "월간 운세 업데이트"],
-    cta: "베이직 시작하기", popular: true, tag: null,
-  },
-  {
-    name: "프리미엄", price: "29,900", period: "/월", desc: "운명을 완전히 파헤치고 싶다면",
-    features: ["무제한 분석", "프리미엄 심층 분석", "월운·일운까지 분석", "맞춤 조언 + 해결 방안", "궁합 심화 분석", "스페셜 리포트 월 2회"],
-    cta: "프리미엄 시작하기", popular: false, tag: null,
+    name: "1회 리포트", price: "4,900", period: "/회", desc: "궁금한 주제 하나를 끝까지",
+    features: ["2027 대운 · 재물 터지는 달", "조심할 인연 · 월별 주의일", "내 사주 × MBTI 찰떡 · 악연 궁합", "이어서 질문하기"],
+    cta: "리포트 보러 가기", popular: true, tag: null,
   },
 ];
 
@@ -355,7 +345,7 @@ function Pricing() {
           <p className="text-sm font-bold mb-3" style={{ color: "#3182F6" }}>요금제</p>
           <h2 className="text-3xl sm:text-4xl font-black" style={{ color: "#191F28" }}>나에게 맞는 플랜을 선택하세요</h2>
         </motion.div>
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <div className="grid sm:grid-cols-2 gap-5 max-w-2xl mx-auto">
           {plans.map((p, i) => (
             <motion.div key={i} initial="hidden" whileInView="visible" viewport={{ once: true }} custom={i + 1} variants={fadeUp}
               className="relative rounded-2xl p-7 flex flex-col" style={{ backgroundColor: "#FFFFFF", border: p.popular ? "2px solid #3182F6" : "1px solid #E5E8EB" }}>
@@ -477,62 +467,11 @@ function SeasonBanner() {
   );
 }
 
-/* ─────────── Promo Popup (하루 1회) ─────────── */
-function SeasonPopup() {
-  const [show, setShow] = useState(false);
-
-  useEffect(() => {
-    const today = new Date().toISOString().slice(0, 10);
-    if (localStorage.getItem("saju_popup_date") !== today) {
-      setShow(true);
-    }
-  }, []);
-
-  const close = () => {
-    localStorage.setItem("saju_popup_date", new Date().toISOString().slice(0, 10));
-    setShow(false);
-  };
-
-  if (!show) return null;
-
-  return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-5"
-      style={{ backgroundColor: "rgba(0,0,0,0.5)" }}
-      onClick={close}>
-      <div className="relative w-full max-w-sm rounded-3xl p-8 text-center"
-        style={{ background: "linear-gradient(160deg, #FCE4EC 0%, #F3E5F5 50%, #EDE7F6 100%)" }}
-        onClick={e => e.stopPropagation()}>
-        <button onClick={close} className="absolute top-4 right-4 p-1 rounded-full transition-colors hover:bg-black/10">
-          <X className="w-5 h-5" style={{ color: "#6B7684" }} />
-        </button>
-        <p className="text-4xl mb-4">&#x1F495;</p>
-        <h3 className="text-xl font-black mb-2" style={{ color: "#191F28" }}>오늘의 추천 운세</h3>
-        <p className="text-sm mb-6 leading-relaxed" style={{ color: "#4E5968" }}>
-          지금 가장 인기 있는<br />결혼운 &middot; 연애운 무료 분석
-        </p>
-        <div className="flex flex-col gap-2">
-          <button onClick={() => { close(); window.location.href = "/chat?category=marriage"; }}
-            className="w-full py-3.5 rounded-xl text-sm font-bold text-white transition-all hover:scale-[1.02]"
-            style={{ backgroundColor: "#9C27B0" }}>
-            결혼운 분석하기
-          </button>
-          <button onClick={() => { close(); window.location.href = "/chat?category=love"; }}
-            className="w-full py-3.5 rounded-xl text-sm font-bold transition-all hover:scale-[1.02]"
-            style={{ backgroundColor: "#F2F4F6", color: "#4E5968" }}>
-            연애운 분석하기
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 /* ─────────── Main Page ─────────── */
 export default function Home() {
   return (
     <>
       <Header />
-      <SeasonPopup />
       <main>
         <Hero />
         <SeasonBanner />

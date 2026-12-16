@@ -2,7 +2,11 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createClient as createServerSupabase } from "@/lib/supabase/server";
 import { runAnalysisPipeline, handleFollowUp } from "@/lib/ai/pipeline";
-import { getSystemPrompt, HOOK_INSTRUCTION, type AnalysisDepth } from "@/lib/ai/prompts";
+import { getSystemPrompt, HOOK_INSTRUCTION, REPORT_INSTRUCTION, type AnalysisDepth } from "@/lib/ai/prompts";
+import { reportCredits, USED_ACTION } from "@/lib/report";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const FREE_TASTE = 1; // 무료·비회원 평생 무료 분석 횟수
 
 // GPT-4o 사주 분석은 10~30초가 걸린다. Vercel 기본 10초 제한에 걸려
 // 응답이 잘리지 않도록 함수 최대 실행시간을 늘린다. 동적 라우트로 고정.
@@ -52,7 +56,8 @@ export async function POST(req: Request) {
       userId = null;
     }
 
-    // 사용량 체크
+    // 사용량 체크 (12/16: 무료·비회원은 평생 첫 분석 1회만 무료 맛보기, 그 뒤는 4,900원 1회 리포트)
+    const guestOk = typeof guestId === "string" && UUID.test(guestId) ? guestId : null;
     let plan = "guest";
     if (userId) {
       const { data: profile } = await supabaseAdmin
@@ -64,40 +69,57 @@ export async function POST(req: Request) {
       if (profile) {
         plan = profile.plan || "free";
         const today = new Date().toISOString().slice(0, 10);
-
-        // 날짜 변경 시 초기화
-        if (profile.daily_usage_date !== today) {
-          await supabaseAdmin.from("profiles")
-            .update({ daily_usage: 0, daily_usage_date: today })
-            .eq("id", userId);
-        } else if (profile.daily_usage >= DAILY_LIMITS[plan]) {
-          return NextResponse.json({
-            error: "daily_limit",
-            message: `오늘의 ${plan === "free" ? "무료" : "베이직"} 분석 횟수를 모두 사용했어요.`,
-            limit: DAILY_LIMITS[plan],
-          }, { status: 429 });
+        if (plan === "basic" || plan === "premium") {
+          if (profile.daily_usage_date !== today) {
+            await supabaseAdmin.from("profiles")
+              .update({ daily_usage: 0, daily_usage_date: today })
+              .eq("id", userId);
+          } else if (profile.daily_usage >= DAILY_LIMITS[plan]) {
+            return NextResponse.json({
+              error: "daily_limit",
+              message: "오늘의 분석 횟수를 모두 사용했어요.",
+              limit: DAILY_LIMITS[plan],
+            }, { status: 429 });
+          }
         }
+      } else {
+        plan = "free";
       }
-    } else if (guestId) {
-      // 비회원 하루 3회 체크
-      const today = new Date().toISOString().slice(0, 10);
-      const { count } = await supabaseAdmin
-        .from("usage_logs")
-        .select("*", { count: "exact", head: true })
-        .eq("guest_id", guestId)
-        .gte("created_at", `${today}T00:00:00.000Z`);
+    }
+    const paidPlan = plan === "basic" || plan === "premium";
 
-      if ((count || 0) >= 3) {
-        return NextResponse.json({
-          error: "guest_limit",
-          message: "비회원은 하루 3회까지 체험 가능해요. 로그인하면 하루 7회까지 무료!",
-        }, { status: 429 });
+    let depth = getDepth(plan);
+    let useReport = false;
+    if (!paidPlan) {
+      const ors = [userId ? `user_id.eq.${userId}` : "", guestOk ? `guest_id.eq.${guestOk}` : ""].filter(Boolean).join(",");
+      if (!ors) return NextResponse.json({ error: "새로고침 후 다시 시도해주세요." }, { status: 400 });
+      if (isFollowUp) {
+        // 후속 질문은 리포트 결제한 대화에서만
+        const { data: sess } = sessionId
+          ? await supabaseAdmin.from("chat_sessions").select("analysis_depth").eq("id", sessionId).maybeSingle()
+          : { data: null };
+        if (!sess || sess.analysis_depth === "summary") {
+          return NextResponse.json({ error: "paywall", reason: "followup", message: "더 궁금한 건 4,900원 1회 리포트에서 전부 풀어드려요." }, { status: 402 });
+        }
+        depth = (sess.analysis_depth as AnalysisDepth) || "detailed";
+      } else {
+        const credits = await reportCredits(supabaseAdmin, { userId, guestId: guestOk });
+        if (credits > 0) {
+          useReport = true;
+          depth = "detailed";
+        } else {
+          const { count: used } = ors
+            ? await supabaseAdmin.from("usage_logs").select("*", { count: "exact", head: true }).or(ors).eq("action", "analysis")
+            : { count: 0 };
+          if ((used || 0) >= FREE_TASTE) {
+            return NextResponse.json({ error: "paywall", reason: "used", message: "무료 맛보기를 이미 사용했어요. 4,900원 1회 리포트로 전부 볼 수 있어요." }, { status: 402 });
+          }
+        }
       }
     }
 
-    let depth = getDepth(plan);
-    // 출석 보상 '심층 분석권' 사용 시 무료(summary)를 상세(detailed)로 한 단계 업그레이드
-    if (usePremiumTicket && depth === "summary") depth = "detailed";
+    // (12/16) 출석 보상 심층 분석권은 무료 맛보기 축소로 더 이상 깊이를 올리지 않는다
+    void usePremiumTicket;
     let systemPrompt = getSystemPrompt(category, depth);
 
     // 닉네임이 있으면 시스템 프롬프트에 추가
@@ -128,7 +150,7 @@ export async function POST(req: Request) {
 - 맨 앞 한 줄 후킹(한줄요약)도 반드시 이 주제에 관한 내용이어야 해요. (예: 재물운이면 돈·재물 관련 한 줄, 연애운이면 연애 관련 한 줄)
 - 마무리에서 다음 주제를 추천할 때 이 주제("${topicName}")는 빼고 '다른' 주제를 권하세요. 지금 보고 있는 주제를 또 권하면 절대 안 됩니다.
 
-${HOOK_INSTRUCTION}`;
+${HOOK_INSTRUCTION}${useReport ? `\n\n${REPORT_INSTRUCTION}` : ""}`;
     }
 
     let result: string;
@@ -164,7 +186,7 @@ ${HOOK_INSTRUCTION}`;
       // 세션 생성
       const { data: session } = await supabaseAdmin.from("chat_sessions").insert({
         user_id: userId || null,
-        guest_id: guestId || null,
+        guest_id: guestOk,
         category,
         mbti,
         birth_date: birthDate,
@@ -190,9 +212,9 @@ ${HOOK_INSTRUCTION}`;
       // 사용량 기록
       await supabaseAdmin.from("usage_logs").insert({
         user_id: userId || null,
-        guest_id: guestId || null,
+        guest_id: guestOk,
         session_id: session?.id || null,
-        action: "analysis",
+        action: useReport ? USED_ACTION : "analysis",
       });
 
       // 일일 사용량 증가
@@ -232,6 +254,7 @@ ${HOOK_INSTRUCTION}`;
           eumyang: analysis.partnerSaju.eumyang,
         } : undefined,
         depth,
+        report: useReport,
       });
     }
 

@@ -12,6 +12,11 @@ import dynamic from "next/dynamic";
 const ShareCard = dynamic(() => import("@/components/ShareCard"), { ssr: false });
 const CoupleShareCard = dynamic(() => import("@/components/CoupleShareCard"), { ssr: false });
 const SajuPillars = dynamic(() => import("@/components/SajuPillars"), { ssr: false });
+const FateCharacterCard = dynamic(() => import("@/components/FateCharacterCard"), { ssr: false });
+import ReportPaywall from "@/components/ReportPaywall";
+import { REPORT_PRICE, REPORT_ORDER_NAME, PORTONE_STORE_ID, PORTONE_CHANNEL_KEY, paymentEnabled } from "@/lib/report";
+import { loadPortOne } from "@/lib/portone-client";
+import { LUCKY_ITEMS } from "@/lib/saju/lucky-items";
 
 interface SavedProfile {
   id: string;
@@ -160,38 +165,6 @@ const FOLLOW_UP_POOL: Record<string, string[]> = {
   ],
 };
 
-const LUCKY_ITEMS: Record<string, { name: string; desc: string; emoji: string; url: string }[]> = {
-  목: [
-    { name: "목 오행 원석 팔찌", desc: "목 기운 보충 행운 팔찌", emoji: "🌿", url: "https://link.coupang.com/a/eyK8so" },
-    { name: "원석 펜던트 목걸이", desc: "천연 원석 행운 목걸이", emoji: "📿", url: "https://naver.me/FXnru3NL" },
-    { name: "우디향 디퓨저", desc: "나무향 목 기운 충전", emoji: "🌳", url: "https://link.coupang.com/a/eyNGFH" },
-    { name: "클로버 캔들워머", desc: "감성 인테리어 캔들워머", emoji: "🍀", url: "https://link.coupang.com/a/eyLcc2" },
-  ],
-  화: [
-    { name: "화 오행 원석 팔찌", desc: "화 기운 보충 행운 팔찌", emoji: "🔥", url: "https://link.coupang.com/a/eyK78E" },
-    { name: "탄생석 목걸이", desc: "나만의 탄생석 행운 주얼리", emoji: "💎", url: "https://naver.me/5vJYkB8M" },
-    { name: "LED 무드등", desc: "따뜻한 불빛 화 기운 인테리어", emoji: "💡", url: "https://naver.me/F4WtvNbb" },
-    { name: "촉촉 립밤", desc: "매일 바르는 화 기운 뷰티템", emoji: "💋", url: "https://link.coupang.com/a/eyLgQO" },
-  ],
-  토: [
-    { name: "토 오행 원석 팔찌", desc: "토 기운 보충 행운 팔찌", emoji: "🏔️", url: "https://link.coupang.com/a/eyK7pb" },
-    { name: "아로마 디퓨저 세트", desc: "안정감 있는 힐링 디퓨저", emoji: "🧘", url: "https://naver.me/xiL5Ov1M" },
-    { name: "감성 무드등", desc: "포근한 토 기운 조명", emoji: "🌙", url: "https://naver.me/GVVWwSib" },
-    { name: "보온 텀블러", desc: "따뜻함을 담는 데일리템", emoji: "🥤", url: "https://link.coupang.com/a/eyLe34" },
-  ],
-  금: [
-    { name: "금 오행 원석 팔찌", desc: "금 기운 보충 행운 팔찌", emoji: "⚔️", url: "https://link.coupang.com/a/eyK6UC" },
-    { name: "원석 펜던트 목걸이", desc: "세련된 금 기운 주얼리", emoji: "📿", url: "https://naver.me/FXnru3NL" },
-    { name: "스텐 텀블러", desc: "금속 소재 금 기운 아이템", emoji: "🥤", url: "https://link.coupang.com/a/eyLfz2" },
-    { name: "미니 텀블러", desc: "휴대용 금 기운 텀블러", emoji: "✨", url: "https://link.coupang.com/a/eyLf0G" },
-  ],
-  수: [
-    { name: "수 오행 원석 팔찌", desc: "수 기운 보충 행운 팔찌", emoji: "💎", url: "https://link.coupang.com/a/eyK7IP" },
-    { name: "미니 가습기", desc: "수 기운 충전 촉촉 가습기", emoji: "💧", url: "https://naver.me/5yhqR471" },
-    { name: "미니 무드 가습기", desc: "무드등 겸용 수 기운 아이템", emoji: "🌊", url: "https://naver.me/5xgnAlPm" },
-    { name: "시원한 디퓨저", desc: "오션향 수 기운 디퓨저", emoji: "🐚", url: "https://link.coupang.com/a/eyNGFH" },
-  ],
-};
 
 // 부족한 오행 찾기 (ohang 텍스트에서 파싱)
 function getWeakOhang(content: string): string[] {
@@ -446,6 +419,14 @@ function ChatPageInner() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [analysisCount, setAnalysisCount] = useState(0);
+  // 12/16 무료 맛보기 1회 + 4,900원 1회 리포트
+  const [lastDepth, setLastDepth] = useState<string>("");
+  const [paywall, setPaywall] = useState<"" | "used" | "followup">("");
+  const [buyOpen, setBuyOpen] = useState(false);
+  const [buyName, setBuyName] = useState("");
+  const [buyPhone, setBuyPhone] = useState("");
+  const [buyBusy, setBuyBusy] = useState(false);
+  const [buyErr, setBuyErr] = useState("");
   // 출석 보상 '심층 분석권'
   const [premiumTickets, setPremiumTickets] = useState(0);
   const [useTicket, setUseTicket] = useState(true);
@@ -492,6 +473,7 @@ function ChatPageInner() {
       if (s.partnerSaju) setPartnerSaju(s.partnerSaju);
       if (s.sessionId) setSessionId(s.sessionId);
       if (s.analysisCount) setAnalysisCount(s.analysisCount);
+      if (s.lastDepth) setLastDepth(s.lastDepth);
       // 채팅 결과 화면으로 바로 복원하지 않는다. 새로 들어오면 항상 "어떤 걸 볼지"(카테고리)
       // 또는 정보입력부터 보여준다. 이전 대화는 카테고리 화면의 "이전 대화로 돌아가기"로 이어본다.
       // (URL에 category가 있으면 자동분석 로직이 처리하므로 건드리지 않는다.)
@@ -524,10 +506,10 @@ function ChatPageInner() {
     try {
       sessionStorage.setItem("saju_chat_state", JSON.stringify({
         messages, category, mbti, birthDate, birthTime, birthTimeUnknown,
-        gender, nickname, sajuData, partnerSaju, step, sessionId, analysisCount,
+        gender, nickname, sajuData, partnerSaju, step, sessionId, analysisCount, lastDepth,
       }));
     } catch {}
-  }, [messages, category, mbti, birthDate, birthTime, birthTimeUnknown, gender, nickname, sajuData, partnerSaju, step, sessionId, analysisCount]);
+  }, [messages, category, mbti, birthDate, birthTime, birthTimeUnknown, gender, nickname, sajuData, partnerSaju, step, sessionId, analysisCount, lastDepth]);
 
   // 닉네임 localStorage 저장/불러오기
   useEffect(() => {
@@ -599,13 +581,16 @@ function ChatPageInner() {
                 nickname: savedNickname,
                 category: initialCategory,
                 userId: userId || undefined,
-                guestId: userId ? undefined : getGuestId(),
+                guestId: getGuestId(),
               }),
             }).then(r => r.json()).then(apiData => {
-              if (apiData.error) {
+              if (apiData.error === "paywall") {
+                setPaywall(apiData.reason || "used");
+              } else if (apiData.error) {
                 setMessages(prev => [...prev, { role: "assistant", content: apiData.message || apiData.error }]);
               } else {
                 setMessages(prev => [...prev, { role: "assistant", content: apiData.result }]);
+                setLastDepth(apiData.depth || "");
                 if (apiData.sessionId) setSessionId(apiData.sessionId);
                 if (apiData.saju) setSajuData({
                   ilju: apiData.saju.ilju || "", ohang: apiData.saju.ohang || {},
@@ -735,15 +720,20 @@ function ChatPageInner() {
           nickname: nickname || undefined,
           category: cat,
           userId: userId || undefined,
-          guestId: userId ? undefined : getGuestId(),
+          guestId: getGuestId(),
           usePremiumTicket: ticketUsed,
           ...extraParams,
         }),
       });
       const data = await res.json();
-      if (data.error) {
+      if (data.error === "paywall") {
+        setPaywall(data.reason || "used");
+        setMessages(prev => prev.length && prev[prev.length - 1].role === "system" ? prev.slice(0, -1) : prev);
+      } else if (data.error) {
         setMessages(prev => [...prev, { role: "assistant", content: data.message || data.error }]);
       } else {
+        setPaywall("");
+        setLastDepth(data.depth || "");
         // 분석권 사용 성공 → 1장 차감
         if (ticketUsed) {
           const left = Math.max(0, premiumTickets - 1);
@@ -838,11 +828,15 @@ function ChatPageInner() {
           nickname: nickname || undefined,
           sessionId, message: userMsg, isFollowUp: true,
           userId: userId || undefined,
-          guestId: userId ? undefined : getGuestId(),
+          guestId: getGuestId(),
         }),
       });
       const data = await res.json();
-      if (data.error) {
+      if (data.error === "paywall") {
+        setPaywall(data.reason || "followup");
+        setMessages(prev => prev.slice(0, -1));
+        setInput(userMsg);
+      } else if (data.error) {
         setMessages(prev => [...prev, { role: "assistant", content: data.message || data.error }]);
       } else {
         setMessages(prev => [...prev, { role: "assistant", content: data.result }]);
@@ -852,6 +846,92 @@ function ChatPageInner() {
     }
     setLoading(false);
   };
+
+  // ── 4,900원 1회 리포트 결제 (끌림 이니시스 · 포트원 V2) ──
+  const normPhone = (p: string) => p.replace(/[^0-9]/g, "");
+  const openBuy = () => {
+    if (!paymentEnabled()) { alert("결제 준비 중이에요. 잠시 후 다시 시도해주세요."); return; }
+    setBuyErr("");
+    try {
+      setBuyName(localStorage.getItem("saju_buyer_name") || "");
+      setBuyPhone(localStorage.getItem("saju_buyer_phone") || "");
+    } catch {}
+    setBuyOpen(true);
+  };
+
+  // 결제 확인 → 이용권 지급 → 같은 주제로 리포트 분석 바로 시작
+  const finishReport = async (paymentId: string, cat: string) => {
+    const r = await fetch("/api/report/complete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ paymentId, guestId: getGuestId() }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw new Error(j.error || "결제 확인에 실패했어요.");
+    try { sessionStorage.removeItem("saju_report_pending"); } catch {}
+    setPaywall("");
+    setLastDepth("");
+    startChatting(cat || category || "basic");
+  };
+
+  const payReport = async () => {
+    setBuyErr("");
+    const phone = normPhone(buyPhone);
+    if (buyName.trim().length < 2) return setBuyErr("이름을 입력해주세요.");
+    if (!/^01[0-9]{8,9}$/.test(phone)) return setBuyErr("휴대폰 번호를 정확히 입력해주세요.");
+    setBuyBusy(true);
+    try {
+      try { localStorage.setItem("saju_buyer_name", buyName.trim()); localStorage.setItem("saju_buyer_phone", phone); } catch {}
+      const cat = category || "basic";
+      const paymentId = `saju-${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`;
+      try { sessionStorage.setItem("saju_report_pending", JSON.stringify({ paymentId, cat })); } catch {}
+      const PortOne = await loadPortOne();
+      const back = new URL(window.location.origin + "/chat");
+      back.searchParams.set("pgReturn", "report");
+      back.searchParams.set("paymentId", paymentId);
+      const res = await PortOne.requestPayment({
+        storeId: PORTONE_STORE_ID,
+        channelKey: PORTONE_CHANNEL_KEY,
+        paymentId,
+        orderName: REPORT_ORDER_NAME,
+        totalAmount: REPORT_PRICE,
+        currency: "CURRENCY_KRW",
+        payMethod: "CARD",
+        // 이니시스 V2: 이름·휴대폰·이메일 필수 — 이메일은 결제 id 기반 대체 주소
+        customer: { fullName: buyName.trim(), phoneNumber: phone, email: `${paymentId}@kkeullim.kr` },
+        customData: JSON.stringify({ guestId: getGuestId(), userId: userId || null, category: cat }),
+        redirectUrl: back.toString(), // 휴대폰 결제 필수
+      });
+      if (res?.code != null) throw new Error((res.message as string) || "결제가 취소되었어요.");
+      setBuyOpen(false);
+      await finishReport(paymentId, cat);
+    } catch (e) {
+      setBuyErr(e instanceof Error ? e.message : "결제 중 오류가 발생했어요.");
+    } finally {
+      setBuyBusy(false);
+    }
+  };
+
+  // 휴대폰 결제 후 돌아왔을 때 (redirectUrl)
+  const pgHandledRef = useRef(false);
+  useEffect(() => {
+    if (pgHandledRef.current) return;
+    if (searchParams.get("pgReturn") !== "report") return;
+    if (!mbti || !birthDate || !gender) return; // 이전 입력이 복원될 때까지 대기
+    pgHandledRef.current = true;
+    const paymentId = searchParams.get("paymentId") || "";
+    let cat = "basic";
+    try { cat = JSON.parse(sessionStorage.getItem("saju_report_pending") || "{}").cat || category || "basic"; } catch {}
+    window.history.replaceState(null, "", "/chat");
+    if (searchParams.get("code")) { setStep("chatting"); setPaywall("used"); return; } // 결제 취소·실패
+    if (!nickname) setNickname(localStorage.getItem("saju_nickname") || "사주 주인공");
+    finishReport(paymentId, cat).catch(err => {
+      setStep("chatting");
+      setPaywall("used");
+      alert(`${err instanceof Error ? err.message : "결제 확인 실패"}\n카드 승인 문자를 받으셨다면 다시 결제하지 마시고 kde0130@naver.com으로 알려주세요.`);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mbti, birthDate, gender]);
 
   // 다른 카테고리로 전환 (채팅 유지)
   const handleSwitchCategory = () => {
@@ -1165,7 +1245,7 @@ function ChatPageInner() {
             </div>
 
             {/* 심층 분석권 사용 토글 (출석 보상 보유 시) */}
-            {premiumTickets > 0 && (
+            {false && premiumTickets > 0 && (
               <button onClick={() => setUseTicket(v => !v)}
                 className="w-full flex items-center gap-3 p-4 rounded-2xl text-left transition-all"
                 style={{ backgroundColor: useTicket ? "#FFF7ED" : "#F8FAFB", border: useTicket ? "2px solid #F97316" : "1px solid #E5E8EB" }}>
@@ -1382,9 +1462,11 @@ function ChatPageInner() {
                   <div key={i} ref={msg.role === "user" ? lastUserMsgRef : undefined} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"} animate-[fadeInUp_0.4s_ease-out]`}>
                     <div className={`${msg.role === "user" ? "max-w-[75%]" : "max-w-[90%]"}`}>
                       {/* 한 줄 후킹 카드 (첫 분석 + hook이 있을 때만) */}
-                      {isFirstAnalysis && parsed?.hook && (
+                      {isFirstAnalysis && sajuData?.ilju && mbti ? (
+                        <FateCharacterCard nickname={nickname} mbti={mbti} ilju={sajuData.ilju} hook={parsed?.hook} />
+                      ) : isFirstAnalysis && parsed?.hook ? (
                         <HookCard hook={parsed.hook} tag={parsed.tag} />
-                      )}
+                      ) : null}
                       <div className={`rounded-2xl px-5 py-4 text-sm`}
                         style={{
                           backgroundColor: msg.role === "user" ? "#3182F6" : "#FFFFFF",
@@ -1482,7 +1564,7 @@ function ChatPageInner() {
               )}
 
               {/* 공유 카드 (사주 데이터가 있고 분석 완료 후) */}
-              {!loading && sajuData && sajuData.ilju && messages.length > 0 && (
+              {!loading && sajuData && sajuData.ilju && messages.length > 0 && partnerSaju && partnerSaju.ilju && (
                 <div className="flex justify-center animate-[fadeInUp_0.5s_ease-out]">
                   {partnerSaju && partnerSaju.ilju ? (
                     <CoupleShareCard
@@ -1494,14 +1576,7 @@ function ChatPageInner() {
                       partnerOhang={partnerSaju.ohang as any}
                       category={category}
                     />
-                  ) : (
-                    <ShareCard
-                      mbti={mbti}
-                      ilju={sajuData.ilju}
-                      ohang={sajuData.ohang as any}
-                      category={category}
-                    />
-                  )}
+                  ) : null}
                 </div>
               )}
 
@@ -1543,7 +1618,7 @@ function ChatPageInner() {
                       </div>
                       <div className="flex-1">
                         <p className="text-sm font-bold" style={{ color: "#191F28" }}>이 결과, 로그인하면 저장돼요</p>
-                        <p className="text-xs mt-0.5" style={{ color: "#6B7684" }}>분석 기록 보관 + 무료 분석 하루 3회 → 7회로 늘어나요</p>
+                        <p className="text-xs mt-0.5" style={{ color: "#6B7684" }}>분석 기록과 결제한 리포트를 어디서든 다시 볼 수 있어요</p>
                       </div>
                     </div>
                     <button onClick={() => { window.location.href = "/login"; }}
@@ -1555,34 +1630,13 @@ function ChatPageInner() {
                 </div>
               )}
 
-              {/* 프리미엄 CTA 배너 */}
-              {!loading && messages.length > 0 && analysisCount > 0 && (
-                <div className="animate-[fadeInUp_0.6s_ease-out]">
-                  <button
-                    onClick={() => alert("준비 중이에요! 곧 더 상세한 분석을 만나보실 수 있어요")}
-                    className="w-full p-5 rounded-2xl text-left transition-all hover:scale-[1.01] hover:shadow-lg"
-                    style={{ background: "linear-gradient(135deg, #7C3AED 0%, #3B82F6 50%, #06B6D4 100%)" }}
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full flex items-center justify-center shrink-0" style={{ backgroundColor: "rgba(255,255,255,0.2)" }}>
-                        <Crown className="w-5 h-5 text-white" />
-                      </div>
-                      <div className="flex-1">
-                        <p className="text-sm font-bold text-white mb-1">이 사주, 더 깊이 파면 소름 돋는 부분이 있어요</p>
-                        <p className="text-xs font-medium" style={{ color: "rgba(255,255,255,0.7)" }}>10년 대운, 월별 운세, 숨은 재능까지</p>
-                      </div>
-                    </div>
-                    <div className="mt-3 flex justify-end">
-                      <span className="inline-flex items-center gap-1 px-4 py-2 rounded-xl text-sm font-bold" style={{ backgroundColor: "rgba(255,255,255,0.95)", color: "#7C3AED" }}>
-                        상세 분석 보기 <ChevronRight className="w-4 h-4" />
-                      </span>
-                    </div>
-                  </button>
-                </div>
+              {/* 무료 맛보기 → 4,900원 1회 리포트 (블러 심층 섹션) */}
+              {!loading && (paywall || lastDepth === "summary") && (
+                <ReportPaywall nickname={nickname} reason={paywall === "used" ? "used" : "teaser"} onBuy={openBuy} />
               )}
 
               {/* 후속 질문 추천 칩 */}
-              {!loading && messages.length > 0 && messages[messages.length - 1]?.role === "assistant" && (
+              {!loading && !paywall && lastDepth !== "summary" && messages.length > 0 && messages[messages.length - 1]?.role === "assistant" && (
                 <div className="space-y-3 pt-4 animate-[fadeInUp_0.5s_ease-out]">
                   <p className="text-sm font-bold" style={{ color: "#3182F6" }}>💬 이런 것도 물어보세요</p>
                   <div className="flex flex-col gap-2">
@@ -1670,6 +1724,33 @@ function ChatPageInner() {
           </div>
         )}
       </div>
+
+      {/* 리포트 결제 정보 입력 */}
+      {buyOpen && (
+        <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-4" style={{ backgroundColor: "rgba(0,0,0,0.45)" }}
+          onClick={() => !buyBusy && setBuyOpen(false)}>
+          <div className="w-full max-w-sm rounded-3xl p-6" style={{ backgroundColor: "#FFFFFF" }} onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-1">
+              <p className="text-lg font-black" style={{ color: "#191F28" }}>1회 리포트 {REPORT_PRICE.toLocaleString()}원</p>
+              <button onClick={() => !buyBusy && setBuyOpen(false)} className="p-1"><X className="w-5 h-5" style={{ color: "#8B95A1" }} /></button>
+            </div>
+            <p className="text-xs mb-4" style={{ color: "#6B7684" }}>2027 대운·재물 터지는 달 · 조심할 인연 · 찰떡/악연 궁합까지</p>
+            <input value={buyName} onChange={e => setBuyName(e.target.value)} placeholder="이름"
+              className="w-full px-4 py-3 rounded-xl text-sm outline-none mb-2" style={{ backgroundColor: "#F8FAFB", border: "1px solid #E5E8EB", color: "#191F28" }} />
+            <input value={buyPhone} onChange={e => setBuyPhone(e.target.value)} placeholder="휴대폰 번호 (결제 확인용)" inputMode="numeric"
+              className="w-full px-4 py-3 rounded-xl text-sm outline-none" style={{ backgroundColor: "#F8FAFB", border: "1px solid #E5E8EB", color: "#191F28" }} />
+            {buyErr && <p className="text-xs mt-2" style={{ color: "#E11D48" }}>{buyErr}</p>}
+            <button onClick={payReport} disabled={buyBusy}
+              className="w-full mt-4 py-4 rounded-2xl text-base font-black text-white disabled:opacity-60"
+              style={{ background: "linear-gradient(135deg, #7C3AED 0%, #3B82F6 100%)" }}>
+              {buyBusy ? "결제 진행 중..." : `카드로 ${REPORT_PRICE.toLocaleString()}원 결제하기`}
+            </button>
+            <p className="text-[11px] mt-3 leading-relaxed" style={{ color: "#8B95A1" }}>
+              결제 즉시 리포트가 만들어져요. 디지털 콘텐츠 특성상 리포트가 생성된 뒤에는 환불이 어려워요. 판매: 끌림 · 문의 kde0130@naver.com
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
