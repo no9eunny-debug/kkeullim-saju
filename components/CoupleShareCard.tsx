@@ -3,6 +3,7 @@
 import { useRef, useState, useCallback, useEffect } from "react";
 import { Download, Share2, Link2, Check } from "lucide-react";
 import { getIlganCharacter } from "@/lib/saju/characters";
+import { getFateCharacter } from "@/lib/saju/fate-characters";
 
 interface CoupleShareCardProps {
   myMbti: string;
@@ -42,8 +43,15 @@ export default function CoupleShareCard({
   const [saving, setSaving] = useState(false);
   const [canShare, setCanShare] = useState(false);
 
-  const myChar = getIlganCharacter(myIlju);
-  const partnerChar = getIlganCharacter(partnerIlju);
+  // 12/16 운명 캐릭터 이름으로 통일 (상대 MBTI 모르면 일간 오행만 같은 캐릭터 계열)
+  const fateOf = (ilju: string, mbti: string) => {
+    const base = getIlganCharacter(ilju);
+    const f = getFateCharacter(ilju, /^[EI][NS][TF][JP]$/.test(mbti) ? mbti : "INFP");
+    const ok = /^[EI][NS][TF][JP]$/.test(mbti);
+    return { ...base, emoji: ok ? f.emoji : base.emoji, title: ok ? f.name : base.title };
+  };
+  const myChar = fateOf(myIlju, myMbti);
+  const partnerChar = fateOf(partnerIlju, partnerMbti);
   const categoryName = CATEGORY_NAMES[category] || category;
 
   useEffect(() => {

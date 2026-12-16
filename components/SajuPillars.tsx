@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { getIlganCharacter } from '@/lib/saju/characters';
+import { getFateCharacter, OHANG_META } from '@/lib/saju/fate-characters';
 
 interface SajuPillarsProps {
   nickname: string;
@@ -63,7 +64,17 @@ export default function SajuPillars({
   ohang,
 }: SajuPillarsProps) {
   const ilgan = dayPillar.gan;
-  const character = getIlganCharacter(ilgan);
+  // 12/16 위 운명 캐릭터 카드와 이름 통일 (옛 일간 별칭 대신 오행×MBTI 캐릭터)
+  const ilganChar = getIlganCharacter(ilgan);
+  const fate = getFateCharacter(ilju || ilgan, mbti);
+  const character = {
+    ...ilganChar,
+    emoji: fate.emoji,
+    title: fate.name,
+    keyword: fate.keywords.join(" | "),
+    description: fate.line,
+    gradient: OHANG_META[fate.ohang].gradient,
+  };
 
   const pillars = [
     { label: '연주', sub: '年', pillar: yearPillar },
@@ -125,7 +136,7 @@ export default function SajuPillars({
             marginBottom: 12,
             textShadow: '0 2px 8px rgba(0,0,0,0.2)',
           }}>
-            &ldquo;{character.title}&rdquo;형
+            {character.title}
           </div>
 
           {/* Badges */}

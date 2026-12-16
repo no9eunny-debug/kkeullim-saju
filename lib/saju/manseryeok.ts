@@ -1,3 +1,4 @@
+import { kstToMs, sajuMonthIndex, surroundingJeol } from "./solar-terms";
 // 만세력 (사주팔자) 계산 라이브러리
 // 천간, 지지, 오행 등 기초 데이터 + 사주 산출 로직
 
@@ -54,10 +55,10 @@ const SIJU_CHEONGAN_TABLE: Record<string, string[]> = {
   계: ["임", "계", "갑", "을", "병", "정", "무", "기", "경", "신", "임", "계"],
 };
 
-// 기준일: 1900년 1월 31일 = 경진년 기축월 갑진일
+// 기준: 1900년 = 경자년, 1900-01-31 = 갑진일 (12/16 연지 기준 진→자 수정: 띠가 4칸 밀려 있었음)
 const BASE_DATE = new Date(1900, 0, 31); // 1900-01-31
 const BASE_YEAR_GAN = 6; // 경 (0:갑 ~ 9:계)
-const BASE_YEAR_JI = 4;  // 진 (0:자 ~ 11:해)
+const BASE_YEAR_JI = 0;  // 자 (0:자 ~ 11:해)
 const BASE_MONTH_GAN = 5; // 기
 const BASE_MONTH_JI = 1;  // 축
 const BASE_DAY_GAN = 0;   // 갑
@@ -74,21 +75,12 @@ function mod(n: number, m: number): number {
   return ((n % m) + m) % m;
 }
 
-// 절기 기반 월주 계산은 복잡하므로 근사 공식 사용
-// 정확도를 높이려면 만세력 API 교차검증 필요 (GPT에서 보정)
-function getMonthPillar(year: number, month: number, yearGanIdx: number) {
-  // 월 지지는 고정: 인(1월)~축(12월) → 실제로는 절기 기준이지만 근사
-  const monthJiMap = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0, 1]; // 1월=인, 2월=묘, ...
-  const monthJiIdx = monthJiMap[month - 1];
-
-  // 연간 기준 월간 산출
-  const monthGanBase = (yearGanIdx % 5) * 2;
-  const monthGanIdx = mod(monthGanBase + (month - 1), 10);
-
-  return {
-    gan: CHEONGAN[monthGanIdx],
-    ji: JIJI[monthJiIdx],
-  };
+// 월주: 절기(태양 황경) 기준. monthIdx 0=인월 … 11=축월
+// 인월 천간은 갑·기년=병, 을·경년=무, 병·신년=경, 정·임년=임, 무·계년=갑 (오호둔)
+function getMonthPillar(monthIdx: number, yearGanIdx: number) {
+  const monthGanIdx = mod((yearGanIdx % 5) * 2 + 2 + monthIdx, 10);
+  const monthJiIdx = mod(2 + monthIdx, 12);
+  return { gan: CHEONGAN[monthGanIdx], ji: JIJI[monthJiIdx] };
 }
 
 // 대운 (10년 주기 운세)
@@ -124,6 +116,7 @@ export interface SajuResult {
   // 음양
   eumyang: { year: string; month: string; day: string; time: string | null };
   // 대운/세운
+  daeunStartAge?: number;
   daeun?: DaeunInfo[];
   seun?: SeunInfo[];
   // 원본 입력
@@ -149,6 +142,16 @@ export function calculateDaeun(saju: SajuResult, gender: string): DaeunInfo[] {
   const monthGanIdx = CHEONGAN.indexOf(saju.monthPillar.gan as any);
   const monthJiIdx = JIJI.indexOf(saju.monthPillar.ji as any);
 
+  // 대운수: 순행이면 다음 절까지, 역행이면 지난 절부터의 날수 ÷ 3
+  let start = saju.daeunStartAge ?? 2;
+  try {
+    const ms = kstToMs(saju.input.birthDate, saju.input.birthTime);
+    const { prev, next } = surroundingJeol(ms);
+    const days = (isForward ? next - ms : ms - prev) / 86400000;
+    start = Math.min(10, Math.max(1, Math.round(days / 3)));
+  } catch {}
+  saju.daeunStartAge = start;
+
   const results: DaeunInfo[] = [];
   for (let i = 1; i <= 8; i++) {
     const direction = isForward ? i : -i;
@@ -157,8 +160,8 @@ export function calculateDaeun(saju: SajuResult, gender: string): DaeunInfo[] {
     const gan = CHEONGAN[ganIdx];
     const ji = JIJI[jiIdx];
     results.push({
-      startAge: i * 10 - 8, // 2, 12, 22, 32, 42, 52, 62, 72
-      endAge: i * 10 + 1,   // 11, 21, 31, 41, 51, 61, 71, 81
+      startAge: start + (i - 1) * 10,
+      endAge: start + i * 10 - 1,
       gan,
       ji,
       ohang: { gan: getOhang(gan), ji: getOhang(ji) },
@@ -196,16 +199,18 @@ export function calculateSaju(
   gender: string,
   calendar: string = "solar"
 ): SajuResult {
-  const date = new Date(birthDate);
-  const year = date.getFullYear();
-  const month = date.getMonth() + 1;
+  const [by, bm, bd] = birthDate.split("-").map(Number);
+  const date = new Date(by, bm - 1, bd);
+  const birthMs = kstToMs(birthDate, birthTime);
+  const monthIdx = sajuMonthIndex(birthMs);
 
-  // 연주
+  // 연주 — 입춘 전(1~2월인데 아직 자·축월)이면 전년도
+  const year = bm <= 2 && monthIdx >= 10 ? by - 1 : by;
   const yearGanIdx = mod(BASE_YEAR_GAN + (year - 1900), 10);
   const yearJiIdx = mod(BASE_YEAR_JI + (year - 1900), 12);
 
-  // 월주
-  const mp = getMonthPillar(year, month, yearGanIdx);
+  // 월주 (절기 기준)
+  const mp = getMonthPillar(monthIdx, yearGanIdx);
 
   // 일주
   const days = diffDays(date, BASE_DATE);
@@ -267,7 +272,7 @@ export function calculateSaju(
 
   // 대운/세운 계산 추가
   result.daeun = calculateDaeun(result, gender);
-  const birthYear = new Date(birthDate).getFullYear();
+  const birthYear = by;
   result.seun = calculateSeun(birthYear, 10);
 
   return result;
